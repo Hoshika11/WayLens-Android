@@ -27,6 +27,12 @@ object VoiceCommandParser {
         "stop", "quiet", "shut up", "silence", "cancel", "pause", "halt"
     )
 
+    private val CHECK_PATH_KEYWORDS = setOf(
+        "is the path clear", "is path clear", "path clear", "which way",
+        "which way should i go", "where should i go", "where can i walk",
+        "path status", "is it clear", "is it safe to walk", "safe path", "check path", "path"
+    )
+
     private val FIND_PREFIXES = listOf(
         "find ", "where is the ", "where is a ", "where is ", "where's the ",
         "where's a ", "where's ", "locate ", "search for ", "search "
@@ -57,7 +63,12 @@ object VoiceCommandParser {
             return VoiceCommand.ReadText
         }
 
-        // 4. Check FIND OBJECT (e.g. "where is the bottle", "find chair")
+        // 4. Check SAFE PATH (Milestone 12)
+        if (CHECK_PATH_KEYWORDS.any { cleaned == it || cleaned.contains(it) }) {
+            return VoiceCommand.CheckPath
+        }
+
+        // 5. Check FIND OBJECT (e.g. "where is the bottle", "find chair")
         for (prefix in FIND_PREFIXES) {
             if (cleaned.startsWith(prefix)) {
                 val target = cleaned.removePrefix(prefix).trim().removeSuffix("?").trim()
@@ -67,7 +78,7 @@ object VoiceCommandParser {
             }
         }
 
-        // 5. Check DESCRIBE SCENE
+        // 6. Check DESCRIBE SCENE
         if (DESCRIBE_KEYWORDS.any { cleaned == it || cleaned.contains(it) }) {
             return VoiceCommand.DescribeScene
         }

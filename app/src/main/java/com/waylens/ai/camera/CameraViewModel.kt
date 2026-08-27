@@ -76,7 +76,9 @@ data class CameraUiState(
     /** Active evaluated proximity safety alert (Milestone 9) */
     val activeSafetyAlert: com.waylens.ai.safety.SafetyAlert? = null,
     /** Milestone 11: True when hands-free speech recognition is actively listening */
-    val isVoiceListening: Boolean = false
+    val isVoiceListening: Boolean = false,
+    /** Milestone 12: Evaluated safe-path traversability assessment */
+    val safePathResult: com.waylens.ai.path.SafePathResult? = null
 ) {
     val isRunning: Boolean get() = cameraState == CameraState.ON
     val isStarting: Boolean get() = cameraState == CameraState.STARTING
@@ -95,6 +97,7 @@ data class CameraUiState(
  * - [VibrationManager]: Haptic alert pulse manager (Milestone 9)
  * - [ObjectTracker]: Persistent multi-object tracking & motion dynamics (Milestone 10)
  * - [VoiceCommandManager]: Hands-free voice commands & targeted object finder (Milestone 11)
+ * - [SafePathReasoner]: Sector-based traversability reasoning & direction suggestion (Milestone 12)
  */
 class CameraViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -123,6 +126,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Milestone 11: Hands-free voice command recognition manager */
     val voiceCommandManager = com.waylens.ai.voice.VoiceCommandManager(application.applicationContext)
+
+    /** Milestone 12: Safe-path traversability reasoner */
+    val safePathReasoner = com.waylens.ai.path.SafePathReasoner()
 
     private val _uiState = MutableStateFlow(CameraUiState())
     val uiState: StateFlow<CameraUiState> = _uiState.asStateFlow()
@@ -187,6 +193,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         objectDetector.initialize()
         objectDetector.onResults = { results ->
             val alert = safetyAlertEngine.evaluateDetections(results)
+            val pathResult = safePathReasoner.evaluatePath(results)
             val now = System.currentTimeMillis()
             _uiState.update { current ->
                 val updatedAlert = when {
@@ -198,6 +205,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 current.copy(
                     detections = results,
                     activeSafetyAlert = updatedAlert,
+                    safePathResult = pathResult,
                     lastSpokenText = alert?.spokenMessage ?: current.lastSpokenText
                 )
             }
@@ -286,9 +294,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     /**
      * Speak a synthesized natural description of the currently detected objects with spatial awareness.
      */
+    /**
+     * Speak a synthesized natural description of the currently detected objects with spatial awareness and path guidance.
+     */
     fun describeSurroundings() {
         val detections = _uiState.value.detections
-        val description = com.waylens.ai.intelligence.SceneIntelligenceEngine.generateSceneDescription(detections)
+        val pathResult = _uiState.value.safePathResult
+        val description = com.waylens.ai.intelligence.SceneIntelligenceEngine.generateSceneDescription(detections, pathResult)
         speakText(description, interrupt = true)
     }
 
@@ -334,15 +346,24 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         when (command) {
             is com.waylens.ai.voice.VoiceCommand.DescribeScene -> describeSurroundings()
             is com.waylens.ai.voice.VoiceCommand.ReadText -> readText()
+            is com.waylens.ai.voice.VoiceCommand.CheckPath -> speakPathStatus()
             is com.waylens.ai.voice.VoiceCommand.RepeatLast -> repeatLastResult()
             is com.waylens.ai.voice.VoiceCommand.StopAudio -> stopSpeech()
             is com.waylens.ai.voice.VoiceCommand.FindObject -> findSpecificObject(command.targetLabel)
             is com.waylens.ai.voice.VoiceCommand.Unknown -> {
                 if (command.rawUtterance.isNotBlank()) {
-                    speakText("Command not recognized. You can say: describe, read text, repeat, or find object.", interrupt = true)
+                    speakText("Command not recognized. You can say: describe, read text, path status, repeat, or find object.", interrupt = true)
                 }
             }
         }
+    }
+
+    /**
+     * Speaks the current safe path status and recommended direction.
+     */
+    fun speakPathStatus() {
+        val result = _uiState.value.safePathResult ?: safePathReasoner.evaluatePath(_uiState.value.detections)
+        speakText(result.spokenSummary, interrupt = true)
     }
 
     /**
@@ -399,6 +420,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 frameCount = 0L,
                 detections = emptyList(),
                 activeSafetyAlert = null,
+                safePathResult = null,
                 isVoiceListening = false,
                 ocrState = OcrState.Idle,
                 isSpeaking = false
@@ -415,6 +437,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 errorMessage = null,
                 detections = emptyList(),
                 activeSafetyAlert = null,
+                safePathResult = null,
                 isVoiceListening = false,
                 ocrState = OcrState.Idle
             )

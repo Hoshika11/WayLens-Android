@@ -236,6 +236,18 @@ fun CameraScreen(
                         }
                     }
 
+                    // Milestone 12: Safe-Path Traversability Banner
+                    val pathResult = uiState.safePathResult
+                    if (uiState.isRunning && pathResult != null && uiState.activeSafetyAlert == null) {
+                        SafePathBanner(
+                            result = pathResult,
+                            onClick = { viewModel.speakPathStatus() },
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(top = 16.dp, start = 16.dp)
+                        )
+                    }
+
                     // Milestone 11: Voice Command Listening Banner
                     if (uiState.isVoiceListening) {
                         VoiceListeningBanner(
@@ -1472,3 +1484,47 @@ private fun FloatingVoiceButton(
         )
     }
 }
+
+@Composable
+private fun SafePathBanner(
+    result: com.waylens.ai.path.SafePathResult,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val (bgColor, fgColor) = when (result.status) {
+        com.waylens.ai.path.PathStatus.CLEAR -> Pair(WayLensGreen, Color.Black)
+        com.waylens.ai.path.PathStatus.CAUTION -> Pair(WayLensGold, Color.Black)
+        com.waylens.ai.path.PathStatus.BLOCKED -> Pair(WayLensRed, Color.White)
+    }
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(bgColor.copy(alpha = 0.92f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = when (result.status) {
+                    com.waylens.ai.path.PathStatus.CLEAR -> Icons.Default.CheckCircle
+                    com.waylens.ai.path.PathStatus.CAUTION -> Icons.Default.Warning
+                    com.waylens.ai.path.PathStatus.BLOCKED -> Icons.Default.Block
+                },
+                contentDescription = null,
+                tint = fgColor,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = result.summary,
+                style = MaterialTheme.typography.labelSmall,
+                color = fgColor,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+

@@ -15,6 +15,9 @@ sealed interface VoiceCommand {
     /** Target search for a specific physical object in the camera view */
     data class FindObject(val targetLabel: String) : VoiceCommand
 
+    /** Check forward traversability and safe path recommendation (Milestone 12) */
+    data object CheckPath : VoiceCommand
+
     /** Replay the last spoken utterance */
     data object RepeatLast : VoiceCommand
 

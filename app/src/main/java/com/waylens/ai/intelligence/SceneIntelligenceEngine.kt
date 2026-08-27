@@ -52,37 +52,43 @@ object SceneIntelligenceEngine {
     }
 
     /**
-     * Synthesizes a natural, concise spoken scene description with spatial positions, proximity, and motion.
+     * Synthesizes a natural, concise spoken scene description with spatial positions, proximity, motion, and path guidance.
      * Examples:
      * - "Person approaching on the left."
-     * - "Chair near in the center."
+     * - "Chair near in the center. Caution: obstacle ahead. Left appears clearer."
      * - "2 objects detected: person approaching on the left, and chair near in the center."
      */
-    fun generateSceneDescription(detections: List<DetectionResult>): String {
+    fun generateSceneDescription(
+        detections: List<DetectionResult>,
+        pathResult: com.waylens.ai.path.SafePathResult? = null
+    ): String {
         if (detections.isEmpty()) {
-            return "No objects detected in the current view."
+            return pathResult?.spokenSummary ?: "No objects detected in the current view."
         }
 
         val prioritized = prioritizeDetections(detections)
 
-        if (prioritized.size == 1) {
+        val baseDesc = if (prioritized.size == 1) {
             val item = prioritized[0]
             val desc = formatItemDescription(item)
-            return "${desc.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }}."
+            "${desc.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }}."
+        } else {
+            val topItems = prioritized.take(3)
+            val descriptions = topItems.map { formatItemDescription(it) }
+            val countPrefix = "${detections.size} objects detected"
+            val formattedList = when (descriptions.size) {
+                1 -> descriptions[0]
+                2 -> "${descriptions[0]}, and ${descriptions[1]}"
+                else -> "${descriptions[0]}, ${descriptions[1]}, and ${descriptions[2]}"
+            }
+            "$countPrefix: $formattedList."
         }
 
-        val topItems = prioritized.take(3)
-        val descriptions = topItems.map { formatItemDescription(it) }
-
-        val countPrefix = if (detections.size == 1) "1 object detected" else "${detections.size} objects detected"
-
-        val formattedList = when (descriptions.size) {
-            1 -> descriptions[0]
-            2 -> "${descriptions[0]}, and ${descriptions[1]}"
-            else -> "${descriptions[0]}, ${descriptions[1]}, and ${descriptions[2]}"
+        return if (pathResult != null && pathResult.status != com.waylens.ai.path.PathStatus.CLEAR) {
+            "$baseDesc ${pathResult.spokenSummary}"
+        } else {
+            baseDesc
         }
-
-        return "$countPrefix: $formattedList."
     }
 
     private fun formatItemDescription(item: DetectionResult): String {
