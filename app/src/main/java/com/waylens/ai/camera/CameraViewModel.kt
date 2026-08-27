@@ -74,7 +74,9 @@ data class CameraUiState(
     /** Last spoken text for replay. */
     val lastSpokenText: String? = null,
     /** Active evaluated proximity safety alert (Milestone 9) */
-    val activeSafetyAlert: com.waylens.ai.safety.SafetyAlert? = null
+    val activeSafetyAlert: com.waylens.ai.safety.SafetyAlert? = null,
+    /** Milestone 11: True when hands-free speech recognition is actively listening */
+    val isVoiceListening: Boolean = false
 ) {
     val isRunning: Boolean get() = cameraState == CameraState.ON
     val isStarting: Boolean get() = cameraState == CameraState.STARTING
@@ -91,6 +93,8 @@ data class CameraUiState(
  * - [DepthEstimator]: On-device monocular relative depth estimation (Milestone 8)
  * - [SafetyAlertEngine]: Proximity & spatial safety warnings (Milestone 9)
  * - [VibrationManager]: Haptic alert pulse manager (Milestone 9)
+ * - [ObjectTracker]: Persistent multi-object tracking & motion dynamics (Milestone 10)
+ * - [VoiceCommandManager]: Hands-free voice commands & targeted object finder (Milestone 11)
  */
 class CameraViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -117,6 +121,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     /** Milestone 9: Haptic feedback manager */
     val vibrationManager = com.waylens.ai.safety.VibrationManager(application.applicationContext)
 
+    /** Milestone 11: Hands-free voice command recognition manager */
+    val voiceCommandManager = com.waylens.ai.voice.VoiceCommandManager(application.applicationContext)
+
     private val _uiState = MutableStateFlow(CameraUiState())
     val uiState: StateFlow<CameraUiState> = _uiState.asStateFlow()
 
@@ -133,6 +140,19 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
         ttsManager.onSpeechError = { errorMsg ->
             Log.e(TAG, "TTS speech error: $errorMsg")
+        }
+
+        // Milestone 11: Wire VoiceCommandManager callbacks
+        voiceCommandManager.onListeningStateChanged = { listening ->
+            _uiState.update { it.copy(isVoiceListening = listening) }
+        }
+
+        voiceCommandManager.onCommandRecognized = { command ->
+            handleVoiceCommand(command)
+        }
+
+        voiceCommandManager.onError = { errorMsg ->
+            Log.w(TAG, "Voice command error: $errorMsg")
         }
     }
 
@@ -290,6 +310,68 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
+     * Start listening for hands-free voice commands.
+     */
+    fun startVoiceListening() {
+        if (!_uiState.value.isRunning) {
+            speakText("Please start WayLens camera first.", interrupt = true)
+            return
+        }
+        voiceCommandManager.startListening()
+    }
+
+    /**
+     * Stop listening for voice commands.
+     */
+    fun stopVoiceListening() {
+        voiceCommandManager.stopListening()
+    }
+
+    /**
+     * Executes a recognized voice command.
+     */
+    fun handleVoiceCommand(command: com.waylens.ai.voice.VoiceCommand) {
+        when (command) {
+            is com.waylens.ai.voice.VoiceCommand.DescribeScene -> describeSurroundings()
+            is com.waylens.ai.voice.VoiceCommand.ReadText -> readText()
+            is com.waylens.ai.voice.VoiceCommand.RepeatLast -> repeatLastResult()
+            is com.waylens.ai.voice.VoiceCommand.StopAudio -> stopSpeech()
+            is com.waylens.ai.voice.VoiceCommand.FindObject -> findSpecificObject(command.targetLabel)
+            is com.waylens.ai.voice.VoiceCommand.Unknown -> {
+                if (command.rawUtterance.isNotBlank()) {
+                    speakText("Command not recognized. You can say: describe, read text, repeat, or find object.", interrupt = true)
+                }
+            }
+        }
+    }
+
+    /**
+     * Searches current visual detections for a target object and speaks guided positioning.
+     */
+    fun findSpecificObject(target: String) {
+        val cleanTarget = target.lowercase().trim()
+        val detections = _uiState.value.detections
+
+        val matched = detections.filter {
+            it.label.lowercase().contains(cleanTarget) || cleanTarget.contains(it.label.lowercase())
+        }
+
+        if (matched.isEmpty()) {
+            speakText("No $cleanTarget detected in the current camera view.", interrupt = true)
+        } else {
+            val best = matched.maxByOrNull { it.confidence } ?: matched.first()
+            val spatial = if (best.spatialPosition != com.waylens.ai.data.SpatialPosition.UNKNOWN) {
+                best.spatialPosition.spokenPhrase
+            } else "in view"
+            val proximity = if (best.proximityBand != com.waylens.ai.data.ProximityBand.UNKNOWN) {
+                "${best.proximityBand.spokenPhrase} "
+            } else ""
+
+            speakText("Found ${best.label} $proximity$spatial.", interrupt = true)
+        }
+    }
+
+    /**
      * Clear active OCR results and return to idle state.
      */
     fun clearOcrResult() {
@@ -306,6 +388,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
         ttsManager.stop()
         vibrationManager.cancel()
+        voiceCommandManager.stopListening()
         safetyAlertEngine.reset()
         objectTracker.reset()
         cameraManager.stopCamera()
@@ -316,6 +399,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 frameCount = 0L,
                 detections = emptyList(),
                 activeSafetyAlert = null,
+                isVoiceListening = false,
                 ocrState = OcrState.Idle,
                 isSpeaking = false
             )
@@ -331,6 +415,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 errorMessage = null,
                 detections = emptyList(),
                 activeSafetyAlert = null,
+                isVoiceListening = false,
                 ocrState = OcrState.Idle
             )
         }
@@ -344,9 +429,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         textRecognizer.close()
         ttsManager.shutdown()
         vibrationManager.cancel()
+        voiceCommandManager.shutdown()
         safetyAlertEngine.reset()
         objectTracker.reset()
-        Log.d(TAG, "CameraViewModel cleared — CameraManager, ObjectDetector, DepthEstimator, SafetyAlertEngine, ObjectTracker, TextRecognizer, and TTS shut down")
+        Log.d(TAG, "CameraViewModel cleared — CameraManager, ObjectDetector, DepthEstimator, SafetyAlertEngine, ObjectTracker, VoiceCommandManager, TextRecognizer, and TTS shut down")
     }
 
     companion object {

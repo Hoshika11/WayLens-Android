@@ -236,6 +236,33 @@ fun CameraScreen(
                         }
                     }
 
+                    // Milestone 11: Voice Command Listening Banner
+                    if (uiState.isVoiceListening) {
+                        VoiceListeningBanner(
+                            onCancel = { viewModel.stopVoiceListening() },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 72.dp)
+                        )
+                    }
+
+                    // Milestone 11: Floating Voice Command Button (Mic)
+                    if (uiState.isRunning) {
+                        FloatingVoiceButton(
+                            isListening = uiState.isVoiceListening,
+                            onClick = {
+                                if (uiState.isVoiceListening) {
+                                    viewModel.stopVoiceListening()
+                                } else {
+                                    viewModel.startVoiceListening()
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(16.dp)
+                        )
+                    }
+
                     // Floating Speaking Notice (tap to interrupt)
                     if (uiState.isSpeaking) {
                         FloatingSpeakingBanner(
@@ -1379,5 +1406,69 @@ private fun SafetyAlertBanner(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+@Composable
+private fun VoiceListeningBanner(
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(WayLensPurple.copy(alpha = 0.95f))
+            .clickable(onClick = onCancel)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Mic,
+                contentDescription = null,
+                tint = WayLensGreen,
+                modifier = Modifier.size(22.dp)
+            )
+            Column {
+                Text(
+                    text = "Listening for voice command…",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Say: Describe, Read text, Repeat, or Find [item]",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.8f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingVoiceButton(
+    isListening: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    FloatingActionButton(
+        onClick = onClick,
+        containerColor = if (isListening) WayLensRed else WayLensPurple,
+        contentColor = Color.White,
+        shape = CircleShape,
+        modifier = modifier
+            .size(56.dp)
+            .semantics {
+                contentDescription = if (isListening) "Stop voice listening" else "Start voice command"
+            }
+    ) {
+        Icon(
+            imageVector = if (isListening) Icons.Default.MicOff else Icons.Default.Mic,
+            contentDescription = null,
+            modifier = Modifier.size(26.dp)
+        )
     }
 }
