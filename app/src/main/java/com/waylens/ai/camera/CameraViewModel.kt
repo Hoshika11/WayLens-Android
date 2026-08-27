@@ -91,8 +91,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     val cameraManager = CameraManager(application.applicationContext)
 
-    /** Real on-device YOLO11n object detector — continuous video inference */
-    val objectDetector = ObjectDetector(application.applicationContext)
+    /** Real on-device monocular relative depth estimator (MiDaS v2.1 Small) */
+    val depthEstimator = com.waylens.ai.depth.DepthEstimator(application.applicationContext)
+
+    /** Real on-device YOLO11n object detector — continuous video inference with depth awareness */
+    val objectDetector = ObjectDetector(application.applicationContext, depthEstimator)
 
     /** Real ML Kit text recognizer — on-demand OCR inference */
     val textRecognizer = TextRecognizer()
@@ -145,7 +148,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
-        // Initialize ObjectDetector and wire callbacks
+        // Initialize DepthEstimator, ObjectDetector, and wire callbacks
+        depthEstimator.initialize()
         objectDetector.initialize()
         objectDetector.onResults = { results ->
             _uiState.update { it.copy(detections = results) }
@@ -293,9 +297,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         super.onCleared()
         cameraManager.shutdown()
         objectDetector.close()
+        depthEstimator.close()
         textRecognizer.close()
         ttsManager.shutdown()
-        Log.d(TAG, "CameraViewModel cleared — CameraManager, ObjectDetector, TextRecognizer, and TTS shut down")
+        Log.d(TAG, "CameraViewModel cleared — CameraManager, ObjectDetector, DepthEstimator, TextRecognizer, and TTS shut down")
     }
 
     companion object {

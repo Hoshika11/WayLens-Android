@@ -3,20 +3,25 @@ package com.waylens.ai.data
 import android.graphics.RectF
 
 /**
- * Represents a single object detection result from on-device YOLO11n inference.
+ * Represents a single object detection result from on-device YOLO11n inference,
+ * optionally enriched with spatial position and monocular relative depth estimation.
  *
  * @param label Human-readable COCO class label (e.g., "Person", "Chair", "Laptop")
  * @param confidence Confidence score in range [0.0, 1.0]
- * @param boundingBox Bounding box in image coordinates (null if not available)
- * @param spatialPosition Relative horizontal position (LEFT, CENTER, RIGHT) in the visual field
+ * @param boundingBox Normalized bounding box in range [0.0, 1.0] relative to frame dimensions
+ * @param spatialPosition Relative horizontal position (LEFT, CENTER, RIGHT) in visual field
+ * @param relativeProximity Normalized relative proximity score [0.0..1.0] from MiDaS depth model (1.0 = closest)
+ * @param proximityBand Categorized proximity level (IMMEDIATE, NEAR, MEDIUM, FAR, UNKNOWN)
  * @param trackingId Optional tracking ID for persistent object tracking
- * @param timestamp System.currentTimeMillis() when this result was produced
+ * @param timestamp System.currentTimeMillis() when produced
  */
 data class DetectionResult(
     val label: String,
     val confidence: Float,
     val boundingBox: RectF? = null,
     val spatialPosition: SpatialPosition = SpatialPosition.UNKNOWN,
+    val relativeProximity: Float? = null,
+    val proximityBand: ProximityBand = ProximityBand.UNKNOWN,
     val trackingId: Int? = null,
     val timestamp: Long = System.currentTimeMillis()
 ) {

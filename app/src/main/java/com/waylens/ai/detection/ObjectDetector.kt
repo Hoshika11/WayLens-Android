@@ -31,7 +31,10 @@ import java.util.Collections
  * - Postproc: Confidence thresholding, coordinate scaling to source aspect ratio, and NMS (IoU 0.45)
  * - Contract: Produces [DetectionResult] with genuine COCO labels (Person, Chair, Laptop, etc.)
  */
-class ObjectDetector(private val context: Context) {
+class ObjectDetector(
+    private val context: Context,
+    private val depthEstimator: com.waylens.ai.depth.DepthEstimator? = null
+) {
 
     private var ortEnvironment: OrtEnvironment? = null
     private var ortSession: OrtSession? = null
@@ -151,8 +154,13 @@ class ObjectDetector(private val context: Context) {
                 output.use { result ->
                     val rawOutput = result[0].value
                     val detections = parseYoloOutput(rawOutput, origWidth, origHeight)
+                    val enrichedDetections = if (depthEstimator != null && detections.isNotEmpty()) {
+                        depthEstimator.processFrame(rotatedBitmap, detections)
+                    } else {
+                        detections
+                    }
                     mainHandler.post {
-                        onResults?.invoke(detections)
+                        onResults?.invoke(enrichedDetections)
                     }
                 }
             }

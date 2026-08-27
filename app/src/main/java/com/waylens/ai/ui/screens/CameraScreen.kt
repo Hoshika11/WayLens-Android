@@ -393,7 +393,8 @@ private fun DetectionOverlay(
                     this.isFakeBoldText = true
                     this.isAntiAlias = true
                 }
-                val labelText = "${detection.label} ${detection.confidencePercent}"
+                val proxText = if (detection.proximityBand != com.waylens.ai.data.ProximityBand.UNKNOWN) " · ${detection.proximityBand.label}" else ""
+                val labelText = "${detection.label} ${detection.confidencePercent}$proxText"
                 drawText(labelText, left + 8f, pillTop + 23f, paint)
             }
         }
@@ -832,6 +833,28 @@ private fun DetectionRow(detection: DetectionResult) {
                     text = detection.spatialPosition.label,
                     style = MaterialTheme.typography.labelSmall,
                     color = WayLensPurpleLight,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        if (detection.proximityBand != com.waylens.ai.data.ProximityBand.UNKNOWN) {
+            val (proxBg, proxFg) = when (detection.proximityBand) {
+                com.waylens.ai.data.ProximityBand.IMMEDIATE -> Pair(WayLensRed.copy(alpha = 0.2f), WayLensRed)
+                com.waylens.ai.data.ProximityBand.NEAR -> Pair(WayLensGold.copy(alpha = 0.2f), WayLensGold)
+                com.waylens.ai.data.ProximityBand.MEDIUM -> Pair(WayLensCyan.copy(alpha = 0.2f), WayLensCyan)
+                com.waylens.ai.data.ProximityBand.FAR -> Pair(TextDisabled.copy(alpha = 0.2f), TextDisabled)
+                else -> Pair(WayLensPurple.copy(alpha = 0.2f), WayLensPurpleLight)
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(proxBg)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = detection.proximityBand.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = proxFg,
                     fontWeight = FontWeight.Medium
                 )
             }
