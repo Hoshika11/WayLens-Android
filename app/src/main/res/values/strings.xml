@@ -1,0 +1,68 @@
+<resources>
+    <string name="app_name">WayLens AI</string>
+
+    <!-- Safety Disclaimer -->
+    <string name="safety_disclaimer_title">⚠️ Safety Notice</string>
+    <string name="safety_disclaimer_body">WayLens AI is an assistive tool only. It does NOT replace professional guidance, proper supervision, or your own judgment. Always remain aware of your surroundings. Do not rely solely on this app for navigation or safety decisions. Keep your phone secure while using the camera.</string>
+    <string name="safety_disclaimer_accept">I Understand — Continue</string>
+
+    <!-- Home Screen -->
+    <string name="home_title">WayLens AI</string>
+    <string name="home_subtitle">Visual Intelligence for Everyone</string>
+    <string name="home_tagline">Point your camera at the world and let AI describe what\'s around you.</string>
+    <string name="btn_start_camera">Start Camera</string>
+    <string name="btn_settings">Settings</string>
+    <string name="btn_help">Help &amp; Accessibility</string>
+
+    <!-- Camera Screen — Milestone 2 controls -->
+    <string name="camera_title">Live Detection</string>
+    <string name="btn_start_waylens">START WAYLENS</string>
+    <string name="btn_stop">STOP</string>
+    <string name="btn_describe_surroundings">Describe Surroundings</string>
+    <string name="btn_read_text">Read Text</string>
+    <string name="btn_repeat_last">Repeat Last Result</string>
+    <string name="camera_state_off">Camera: OFF</string>
+    <string name="camera_state_on">Camera: ON</string>
+    <string name="camera_state_starting">Camera: Starting…</string>
+    <string name="camera_permission_required">Camera permission is required to use WayLens AI</string>
+    <string name="camera_permission_rationale">WayLens needs camera access to detect objects and read text around you.</string>
+    <string name="btn_grant_permission">Grant Camera Access</string>
+    <string name="label_object_detection">Object Detection</string>
+    <string name="label_ocr">Text Recognition (OCR)</string>
+    <string name="label_tts">Voice Output</string>
+    <string name="label_no_detections">Ready. Press START WAYLENS to begin.</string>
+    <string name="camera_error_no_camera">No rear camera available on this device.</string>
+    <string name="camera_error_init_failed">Camera failed to start. Please try again.</string>
+    <string name="camera_error_permission_denied">Camera permission was denied. Grant it in Settings to use WayLens.</string>
+    <string name="ocr_scanning">Scanning text in scene…</string>
+    <string name="ocr_no_text_found">No readable text detected in current frame.</string>
+    <string name="ocr_result_title">Recognized Text</string>
+    <string name="btn_clear_ocr">Clear</string>
+    <string name="btn_read_again">Scan Again</string>
+
+    <!-- Accessibility content descriptions -->
+    <string name="cd_start_waylens">Start WayLens camera and AI analysis</string>
+    <string name="cd_stop_waylens">Stop WayLens camera</string>
+    <string name="cd_describe_surroundings">Describe surroundings with AI — available when camera is running</string>
+    <string name="cd_read_text">Read visible text aloud — available when camera is running</string>
+    <string name="cd_repeat_last">Repeat the last spoken result</string>
+    <string name="cd_camera_state_indicator">Camera status indicator</string>
+    <string name="cd_waylens_logo">WayLens AI logo</string>
+    <string name="cd_detection_result">Detection result item</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_tts_section">Voice &amp; Audio</string>
+    <string name="settings_tts_speed">Speech Speed</string>
+    <string name="settings_tts_pitch">Speech Pitch</string>
+    <string name="settings_detection_section">Detection</string>
+    <string name="settings_detection_confidence">Confidence Threshold</string>
+    <string name="settings_haptic">Haptic Feedback</string>
+    <string name="settings_high_contrast">High Contrast Mode</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_camera">Camera</string>
+    <string name="nav_settings">Settings</string>
+</resources>
+
