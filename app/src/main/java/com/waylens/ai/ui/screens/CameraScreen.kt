@@ -405,8 +405,10 @@ private fun DetectionOverlay(
                     this.isFakeBoldText = true
                     this.isAntiAlias = true
                 }
+                val idPrefix = if (detection.trackingId != null) "#${detection.trackingId} " else ""
+                val motionSuffix = if (detection.motionState == com.waylens.ai.data.MotionState.APPROACHING) " ⬆" else ""
                 val proxText = if (detection.proximityBand != com.waylens.ai.data.ProximityBand.UNKNOWN) " · ${detection.proximityBand.label}" else ""
-                val labelText = "${detection.label} ${detection.confidencePercent}$proxText"
+                val labelText = "$idPrefix${detection.label} ${detection.confidencePercent}$proxText$motionSuffix"
                 drawText(labelText, left + 8f, pillTop + 23f, paint)
             }
         }
@@ -868,6 +870,21 @@ private fun DetectionRow(detection: DetectionResult) {
                     style = MaterialTheme.typography.labelSmall,
                     color = proxFg,
                     fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        if (detection.motionState == com.waylens.ai.data.MotionState.APPROACHING) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(WayLensRed.copy(alpha = 0.2f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "⬆ Approaching",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = WayLensRed,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }

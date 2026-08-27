@@ -1,23 +1,21 @@
 package com.waylens.ai.intelligence
 
 import com.waylens.ai.data.DetectionResult
+import com.waylens.ai.data.MotionState
 import com.waylens.ai.data.ProximityBand
 import com.waylens.ai.data.SpatialPosition
 
 /**
  * SceneIntelligenceEngine — derives spatial awareness and prioritizes objects for assistive narration.
  *
- * Milestone 8.1: WayLens Intelligence with Spatial Awareness & Monocular Relative Proximity.
+ * Milestone 10: WayLens Intelligence with Spatial Awareness, Proximity, & Motion Dynamics.
  *
  * Capabilities:
  * 1. Spatial Placement: Maps object bounding-box positions to natural language phrases (left, center, right).
  * 2. Relative Proximity: Integrates MiDaS relative depth estimation (immediate, near, medium, far).
- * 3. Contextual Prioritization: Prioritizes immediate obstacles, safety-critical entities, and central path obstacles.
- * 4. Assistive Scene Synthesis: Generates natural, fluid narration for Text-To-Speech.
- *
- * NOTE ON DISTANCE ESTIMATION:
- * Monocular depth estimation uses single-camera visual cues and provides relative scene proximity
- * rather than calibrated metric distance. Metric distance in meters is not claimed.
+ * 3. Motion Dynamics: Prioritizes approaching hazards over static obstacles.
+ * 4. Contextual Prioritization: Prioritizes immediate obstacles, safety-critical entities, and central path obstacles.
+ * 5. Assistive Scene Synthesis: Generates natural, fluid narration for Text-To-Speech.
  */
 object SceneIntelligenceEngine {
 
@@ -35,14 +33,16 @@ object SceneIntelligenceEngine {
     /**
      * Prioritizes detections for assistive narration.
      * Ordering logic:
-     * 1. Immediate / close proximity obstacles in path
-     * 2. Safety-critical classes (people, vehicles)
-     * 3. Central obstacles directly in front of the user
-     * 4. Overall confidence score
+     * 1. Approaching obstacles in path
+     * 2. Immediate / close proximity obstacles in path
+     * 3. Safety-critical classes (people, vehicles)
+     * 4. Central obstacles directly in front of the user
+     * 5. Overall confidence score
      */
     fun prioritizeDetections(detections: List<DetectionResult>): List<DetectionResult> {
         return detections.sortedWith(
-            compareByDescending<DetectionResult> { it.proximityBand == ProximityBand.IMMEDIATE }
+            compareByDescending<DetectionResult> { it.motionState == MotionState.APPROACHING }
+                .thenByDescending { it.proximityBand == ProximityBand.IMMEDIATE }
                 .thenByDescending { it.proximityBand == ProximityBand.NEAR && it.spatialPosition == SpatialPosition.CENTER }
                 .thenByDescending { it.label in CRITICAL_CLASSES }
                 .thenByDescending { it.spatialPosition == SpatialPosition.CENTER }
@@ -52,11 +52,11 @@ object SceneIntelligenceEngine {
     }
 
     /**
-     * Synthesizes a natural, concise spoken scene description with spatial positions and relative proximity.
+     * Synthesizes a natural, concise spoken scene description with spatial positions, proximity, and motion.
      * Examples:
+     * - "Person approaching on the left."
      * - "Chair near in the center."
-     * - "Person on the left."
-     * - "2 objects detected: chair near in the center, and bottle on the right."
+     * - "2 objects detected: person approaching on the left, and chair near in the center."
      */
     fun generateSceneDescription(detections: List<DetectionResult>): String {
         if (detections.isEmpty()) {
@@ -87,6 +87,8 @@ object SceneIntelligenceEngine {
 
     private fun formatItemDescription(item: DetectionResult): String {
         val label = item.label.lowercase()
+        val motion = if (item.motionState == MotionState.APPROACHING) "approaching " else ""
+
         val proximity = if (item.proximityBand == ProximityBand.IMMEDIATE || item.proximityBand == ProximityBand.NEAR) {
             "${item.proximityBand.spokenPhrase} "
         } else ""
@@ -95,6 +97,6 @@ object SceneIntelligenceEngine {
             " ${item.spatialPosition.spokenPhrase}"
         } else ""
 
-        return "$label $proximity$spatial".trim().replace("  ", " ")
+        return "$label $motion$proximity$spatial".trim().replace("  ", " ")
     }
 }

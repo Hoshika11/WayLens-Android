@@ -33,7 +33,8 @@ import java.util.Collections
  */
 class ObjectDetector(
     private val context: Context,
-    private val depthEstimator: com.waylens.ai.depth.DepthEstimator? = null
+    private val depthEstimator: com.waylens.ai.depth.DepthEstimator? = null,
+    private val objectTracker: com.waylens.ai.tracking.ObjectTracker? = null
 ) {
 
     private var ortEnvironment: OrtEnvironment? = null
@@ -154,13 +155,18 @@ class ObjectDetector(
                 output.use { result ->
                     val rawOutput = result[0].value
                     val detections = parseYoloOutput(rawOutput, origWidth, origHeight)
-                    val enrichedDetections = if (depthEstimator != null && detections.isNotEmpty()) {
+                    val depthEnriched = if (depthEstimator != null && detections.isNotEmpty()) {
                         depthEstimator.processFrame(rotatedBitmap, detections)
                     } else {
                         detections
                     }
+                    val finalDetections = if (objectTracker != null) {
+                        objectTracker.update(depthEnriched)
+                    } else {
+                        depthEnriched
+                    }
                     mainHandler.post {
-                        onResults?.invoke(enrichedDetections)
+                        onResults?.invoke(finalDetections)
                     }
                 }
             }

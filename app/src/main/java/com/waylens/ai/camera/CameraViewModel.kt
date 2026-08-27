@@ -99,8 +99,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     /** Real on-device monocular relative depth estimator (MiDaS v2.1 Small) */
     val depthEstimator = com.waylens.ai.depth.DepthEstimator(application.applicationContext)
 
-    /** Real on-device YOLO11n object detector — continuous video inference with depth awareness */
-    val objectDetector = ObjectDetector(application.applicationContext, depthEstimator)
+    /** Milestone 10: Real on-device multi-object tracker & motion dynamics */
+    val objectTracker = com.waylens.ai.tracking.ObjectTracker()
+
+    /** Real on-device YOLO11n object detector — continuous video inference with depth & tracking */
+    val objectDetector = ObjectDetector(application.applicationContext, depthEstimator, objectTracker)
 
     /** Real ML Kit text recognizer — on-demand OCR inference */
     val textRecognizer = TextRecognizer()
@@ -304,6 +307,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         ttsManager.stop()
         vibrationManager.cancel()
         safetyAlertEngine.reset()
+        objectTracker.reset()
         cameraManager.stopCamera()
         _uiState.update {
             it.copy(
@@ -341,7 +345,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         ttsManager.shutdown()
         vibrationManager.cancel()
         safetyAlertEngine.reset()
-        Log.d(TAG, "CameraViewModel cleared — CameraManager, ObjectDetector, DepthEstimator, SafetyAlertEngine, TextRecognizer, and TTS shut down")
+        objectTracker.reset()
+        Log.d(TAG, "CameraViewModel cleared — CameraManager, ObjectDetector, DepthEstimator, SafetyAlertEngine, ObjectTracker, TextRecognizer, and TTS shut down")
     }
 
     companion object {

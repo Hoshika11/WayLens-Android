@@ -2,21 +2,23 @@ package com.waylens.ai.safety
 
 import android.util.Log
 import com.waylens.ai.data.DetectionResult
+import com.waylens.ai.data.MotionState
 import com.waylens.ai.data.ProximityBand
 import com.waylens.ai.data.SpatialPosition
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * SafetyAlertEngine — evaluates real-time object detection, spatial positioning,
- * and relative proximity to generate rate-limited, assistive safety warnings.
+ * relative proximity, and temporal motion dynamics to generate rate-limited, assistive safety warnings.
  *
- * Milestone 9: Proximity Safety Alerts.
+ * Milestone 10: Motion-Aware Safety Alerts (Escalated urgency for approaching threats).
  *
  * Key Design Principles:
- * 1. Event-Driven & Rate-Limited: Employs cooldown tracking and global debounce to prevent audio spam.
- * 2. Spatial & Proximity Prioritization: Focuses on IMMEDIATE / NEAR obstacles in the forward or lateral paths.
- * 3. Escalation Awareness: Allows immediate alerts if an object transitions to higher severity (e.g. NEAR -> IMMEDIATE).
- * 4. Modular & Non-Intrusive: Operates independently and does not block scene description or OCR.
+ * 1. Motion Dynamics Prioritization: Objects approaching the user are elevated in urgency over stationary ones.
+ * 2. Event-Driven & Rate-Limited: Employs cooldown tracking and global debounce to prevent audio spam.
+ * 3. Spatial & Proximity Prioritization: Focuses on IMMEDIATE / NEAR obstacles in the forward or lateral paths.
+ * 4. Escalation Awareness: Allows immediate alerts if an object transitions to higher severity (e.g. NEAR -> IMMEDIATE).
+ * 5. Modular & Non-Intrusive: Operates independently and does not block scene description or OCR.
  */
 class SafetyAlertEngine {
 
@@ -66,9 +68,10 @@ class SafetyAlertEngine {
 
         if (candidates.isEmpty()) return null
 
-        // 2. Prioritize the highest-threat candidate
+        // 2. Prioritize the highest-threat candidate (Approaching > Static, Urgent > Warning > Caution)
         val bestCandidate = candidates.maxWithOrNull(
             compareBy<EvaluatedCandidate> { it.severity.priority }
+                .thenBy { it.detection.motionState == MotionState.APPROACHING }
                 .thenBy { it.detection.label in CRITICAL_CLASSES }
                 .thenBy { it.detection.spatialPosition == SpatialPosition.CENTER }
                 .thenBy { it.detection.relativeProximity ?: 0f }
@@ -116,6 +119,7 @@ class SafetyAlertEngine {
     private fun evaluateSingleDetection(detection: DetectionResult): EvaluatedCandidate? {
         val proximity = detection.proximityBand
         val spatial = detection.spatialPosition
+        val motion = detection.motionState
 
         // Ignore unknown, far, or low-confidence detections for safety alerts
         if (proximity == ProximityBand.UNKNOWN || proximity == ProximityBand.FAR || !detection.isHighConfidence) {
@@ -123,45 +127,72 @@ class SafetyAlertEngine {
         }
 
         val label = detection.label.lowercase()
+        val isApproaching = motion == MotionState.APPROACHING
 
         return when {
-            // Case 1: CENTER + IMMEDIATE -> WARNING (Urgent forward obstacle)
+            // Case 1: CENTER + IMMEDIATE
             spatial == SpatialPosition.CENTER && proximity == ProximityBand.IMMEDIATE -> {
-                EvaluatedCandidate(
-                    severity = AlertSeverity.WARNING,
-                    detection = detection,
-                    message = "Warning: $label directly ahead."
-                )
+                if (isApproaching) {
+                    EvaluatedCandidate(
+                        severity = AlertSeverity.URGENT,
+                        detection = detection,
+                        message = "Warning: $label approaching directly ahead."
+                    )
+                } else {
+                    EvaluatedCandidate(
+                        severity = AlertSeverity.WARNING,
+                        detection = detection,
+                        message = "Warning: $label directly ahead."
+                    )
+                }
             }
 
-            // Case 2: CENTER + NEAR -> CAUTION (Forward obstacle approaching)
+            // Case 2: CENTER + NEAR
             spatial == SpatialPosition.CENTER && proximity == ProximityBand.NEAR -> {
-                EvaluatedCandidate(
-                    severity = AlertSeverity.CAUTION,
-                    detection = detection,
-                    message = "Caution: $label ahead."
-                )
+                if (isApproaching) {
+                    EvaluatedCandidate(
+                        severity = AlertSeverity.WARNING,
+                        detection = detection,
+                        message = "Warning: $label approaching ahead."
+                    )
+                } else {
+                    EvaluatedCandidate(
+                        severity = AlertSeverity.CAUTION,
+                        detection = detection,
+                        message = "Caution: $label ahead."
+                    )
+                }
             }
 
-            // Case 3: LEFT / RIGHT + IMMEDIATE -> WARNING (Close lateral obstacle)
+            // Case 3: LEFT / RIGHT + IMMEDIATE
             (spatial == SpatialPosition.LEFT || spatial == SpatialPosition.RIGHT) && proximity == ProximityBand.IMMEDIATE -> {
                 val side = if (spatial == SpatialPosition.LEFT) "on the left" else "on the right"
+                val motionWord = if (isApproaching) "approaching " else ""
                 EvaluatedCandidate(
                     severity = AlertSeverity.WARNING,
                     detection = detection,
-                    message = "Warning: $label $side."
+                    message = "Warning: $label $motionWord$side."
                 )
             }
 
-            // Case 4: Safety-critical entity NEAR on lateral side -> CAUTION
-            (spatial == SpatialPosition.LEFT || spatial == SpatialPosition.RIGHT) &&
-                    proximity == ProximityBand.NEAR && detection.label in CRITICAL_CLASSES -> {
+            // Case 4: Lateral NEAR + APPROACHING or CRITICAL CLASS
+            (spatial == SpatialPosition.LEFT || spatial == SpatialPosition.RIGHT) && proximity == ProximityBand.NEAR -> {
                 val side = if (spatial == SpatialPosition.LEFT) "on the left" else "on the right"
-                EvaluatedCandidate(
-                    severity = AlertSeverity.CAUTION,
-                    detection = detection,
-                    message = "Caution: $label $side."
-                )
+                if (isApproaching) {
+                    EvaluatedCandidate(
+                        severity = AlertSeverity.WARNING,
+                        detection = detection,
+                        message = "Warning: $label approaching $side."
+                    )
+                } else if (detection.label in CRITICAL_CLASSES) {
+                    EvaluatedCandidate(
+                        severity = AlertSeverity.CAUTION,
+                        detection = detection,
+                        message = "Caution: $label $side."
+                    )
+                } else {
+                    null
+                }
             }
 
             else -> null
