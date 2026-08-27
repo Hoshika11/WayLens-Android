@@ -5,25 +5,22 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.RectF
 import android.util.Log
 import com.waylens.ai.data.DetectionResult
 import com.waylens.ai.data.ProximityBand
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.FloatBuffer
-import kotlin.math.max
-import kotlin.math.min
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * DepthEstimator — executes on-device monocular relative depth estimation using MiDaS v2.1 Small ONNX.
  *
- * Milestone 8.1: Monocular relative depth & proximity estimation.
- *
- * Capabilities:
- * 1. Takes rotated camera frames and generates a 256x256 relative inverse-depth (disparity) map.
- * 2. Associates depth statistics with YOLO11n bounding-box regions of interest (ROI).
- * 3. Classifies detections into ProximityBand (IMMEDIATE, NEAR, MEDIUM, FAR).
+ * Milestone 8.2: Stability Refinement:
+ * 1. Temporal smoothing (Exponential Moving Average) to eliminate frame-to-frame jitter.
+ * 2. Hysteresis thresholding on band transitions to prevent boundary flickering.
+ * 3. Rejection of tiny / degenerate bounding boxes (< 4% of frame dimension) where depth sampling is noisy.
+ * 4. Safe fallback on flat / zero-variance depth maps.
  *
  * NOTE: Monocular depth models produce relative scene depth/disparity, not metric distances.
  */
@@ -33,12 +30,30 @@ class DepthEstimator(private val context: Context) {
     private var ortSession: OrtSession? = null
     private var isInitialized = false
 
+    // Tracked proximity history for temporal smoothing & hysteresis per spatial location
+    private val historyMap = ConcurrentHashMap<String, TrackedProximity>()
+
+    private data class TrackedProximity(
+        var smoothedScore: Float,
+        var currentBand: ProximityBand,
+        var lastUpdatedMs: Long
+    )
+
     companion object {
         private const val TAG = "WayLens_Depth"
         private const val MODEL_ASSET = "midas_v21_small.onnx"
         private const val INPUT_SIZE = 256
-        private const val INPUT_NAME = "0"
-        private const val OUTPUT_NAME = "797"
+
+        // Minimum box size to sample depth (avoids tiny noise artifacts)
+        private const val MIN_BOX_WIDTH = 0.04f
+        private const val MIN_BOX_HEIGHT = 0.04f
+        private const val MIN_BOX_AREA = 0.002f
+
+        // Exponential smoothing factor: 0.45 balances fast response with jitter suppression
+        private const val EMA_ALPHA = 0.45f
+
+        // Prune tracked history older than 1.5 seconds
+        private const val TRACK_EXPIRY_MS = 1500L
 
         // ImageNet normalization constants for MiDaS
         private const val MEAN_R = 0.485f
@@ -66,7 +81,7 @@ class DepthEstimator(private val context: Context) {
 
             ortSession = env.createSession(modelFile.absolutePath, sessionOptions)
             isInitialized = true
-            Log.i(TAG, "MiDaS v2.1 Small DepthEstimator successfully initialized from $MODEL_ASSET")
+            Log.i(TAG, "MiDaS v2.1 Small DepthEstimator initialized with temporal smoothing & hysteresis")
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize DepthEstimator", e)
@@ -77,12 +92,14 @@ class DepthEstimator(private val context: Context) {
 
     /**
      * Estimates relative depth for a list of YOLO11n detection results from a camera frame bitmap.
-     * Enriches each DetectionResult with its relative proximity score [0.0..1.0] and ProximityBand.
+     * Enriches each DetectionResult with its smoothed relative proximity score and ProximityBand.
      */
     fun processFrame(bitmap: Bitmap, detections: List<DetectionResult>): List<DetectionResult> {
         if (!isInitialized || ortSession == null || ortEnv == null || detections.isEmpty()) {
             return detections
         }
+
+        pruneStaleTracks()
 
         return try {
             val depthMap = runInference(bitmap) ?: return detections
@@ -130,7 +147,6 @@ class DepthEstimator(private val context: Context) {
 
         val outputTensor = results.get(0).value
         val rawDepth = if (outputTensor is Array<*>) {
-            // Shape: [1, 256, 256] -> Array<Array<FloatArray>>
             @Suppress("UNCHECKED_CAST")
             val arr3d = outputTensor as Array<Array<FloatArray>>
             val flat = FloatArray(INPUT_SIZE * INPUT_SIZE)
@@ -157,7 +173,8 @@ class DepthEstimator(private val context: Context) {
         }
 
         val range = maxVal - minVal
-        if (range <= 0.0001f) return rawDepth
+        // If range is extremely flat, return null so we don't produce misleading proximity
+        if (range <= 0.001f) return null
 
         val normalized = FloatArray(rawDepth.size)
         for (i in rawDepth.indices) {
@@ -167,15 +184,24 @@ class DepthEstimator(private val context: Context) {
     }
 
     /**
-     * Extracts a robust ROI statistic (75th percentile of normalized relative disparity)
-     * for each bounding box and maps it to a ProximityBand.
+     * Extracts a robust ROI statistic (75th percentile), applies temporal smoothing (EMA)
+     * and hysteresis to prevent single-frame flickering.
      */
     private fun enrichDetectionsWithDepth(
         detections: List<DetectionResult>,
         depthMap: FloatArray
     ): List<DetectionResult> {
+        val now = System.currentTimeMillis()
+
         return detections.map { detection ->
             val box = detection.boundingBox ?: return@map detection
+
+            // Filter out degenerate/tiny boxes where depth sampling is noisy
+            val boxW = box.width()
+            val boxH = box.height()
+            if (boxW < MIN_BOX_WIDTH || boxH < MIN_BOX_HEIGHT || (boxW * boxH) < MIN_BOX_AREA) {
+                return@map detection.copy(proximityBand = ProximityBand.UNKNOWN)
+            }
 
             val xStart = (box.left * INPUT_SIZE).toInt().coerceIn(0, INPUT_SIZE - 1)
             val xEnd = (box.right * INPUT_SIZE).toInt().coerceIn(xStart + 1, INPUT_SIZE)
@@ -191,20 +217,50 @@ class DepthEstimator(private val context: Context) {
             }
 
             if (roiValues.isEmpty()) {
-                detection
+                detection.copy(proximityBand = ProximityBand.UNKNOWN)
             } else {
                 roiValues.sort()
-                // Use the 75th percentile to capture the foreground object in the box
+                // 75th percentile isolates the foreground object from background inside the bounding box
                 val percentileIndex = (roiValues.size * 0.75f).toInt().coerceIn(0, roiValues.size - 1)
-                val relativeScore = roiValues[percentileIndex]
-                val band = ProximityBand.fromRelativeScore(relativeScore)
+                val rawInstantScore = roiValues[percentileIndex]
+
+                // Construct spatial tracking key for temporal smoothing
+                val trackKey = if (detection.trackingId != null) {
+                    "track_${detection.trackingId}"
+                } else {
+                    "${detection.label}_${(box.centerX() * 6).toInt()}_${(box.centerY() * 6).toInt()}"
+                }
+
+                val prevTrack = historyMap[trackKey]
+                val smoothedScore = if (prevTrack != null) {
+                    EMA_ALPHA * rawInstantScore + (1f - EMA_ALPHA) * prevTrack.smoothedScore
+                } else {
+                    rawInstantScore
+                }
+
+                val previousBand = prevTrack?.currentBand ?: ProximityBand.UNKNOWN
+                val newBand = ProximityBand.fromRelativeScoreWithHysteresis(smoothedScore, previousBand)
+
+                historyMap[trackKey] = TrackedProximity(
+                    smoothedScore = smoothedScore,
+                    currentBand = newBand,
+                    lastUpdatedMs = now
+                )
 
                 detection.copy(
-                    relativeProximity = relativeScore,
-                    proximityBand = band
+                    relativeProximity = smoothedScore,
+                    proximityBand = newBand
                 )
             }
         }
+    }
+
+    /**
+     * Removes tracked proximity history older than TRACK_EXPIRY_MS.
+     */
+    private fun pruneStaleTracks() {
+        val cutoff = System.currentTimeMillis() - TRACK_EXPIRY_MS
+        historyMap.entries.removeIf { it.value.lastUpdatedMs < cutoff }
     }
 
     private fun copyAssetToFile(assetName: String): File {
@@ -220,6 +276,7 @@ class DepthEstimator(private val context: Context) {
 
     fun close() {
         try {
+            historyMap.clear()
             ortSession?.close()
             ortEnv?.close()
         } catch (e: Exception) {
