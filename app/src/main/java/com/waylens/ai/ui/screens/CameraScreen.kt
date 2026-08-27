@@ -224,6 +224,18 @@ fun CameraScreen(
                         )
                     }
 
+                    // Milestone 9: Safety Alert Banner (floats at top of preview)
+                    uiState.activeSafetyAlert?.let { alert ->
+                        if (alert.isActionable && !uiState.isOcrProcessing) {
+                            SafetyAlertBanner(
+                                alert = alert,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 16.dp, start = 16.dp, end = 16.dp)
+                            )
+                        }
+                    }
+
                     // Floating Speaking Notice (tap to interrupt)
                     if (uiState.isSpeaking) {
                         FloatingSpeakingBanner(
@@ -1310,5 +1322,45 @@ private fun CameraPermissionContent(
         }
 
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun SafetyAlertBanner(
+    alert: com.waylens.ai.safety.SafetyAlert,
+    modifier: Modifier = Modifier
+) {
+    val (bgColor, contentColor, icon) = when (alert.severity) {
+        com.waylens.ai.safety.AlertSeverity.URGENT -> Triple(WayLensRed, Color.White, Icons.Default.Warning)
+        com.waylens.ai.safety.AlertSeverity.WARNING -> Triple(WayLensGold, Color.Black, Icons.Default.Warning)
+        com.waylens.ai.safety.AlertSeverity.CAUTION -> Triple(WayLensCyan, Color.Black, Icons.Default.Info)
+        com.waylens.ai.safety.AlertSeverity.NONE -> Triple(WayLensPurple, Color.White, Icons.Default.Info)
+    }
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(bgColor.copy(alpha = 0.94f))
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = alert.spokenMessage,
+                style = MaterialTheme.typography.labelMedium,
+                color = contentColor,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

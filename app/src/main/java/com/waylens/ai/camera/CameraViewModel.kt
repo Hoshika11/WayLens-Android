@@ -72,7 +72,9 @@ data class CameraUiState(
     /** True when Android TTS is actively synthesizing/speaking audio. */
     val isSpeaking: Boolean = false,
     /** Last spoken text for replay. */
-    val lastSpokenText: String? = null
+    val lastSpokenText: String? = null,
+    /** Active evaluated proximity safety alert (Milestone 9) */
+    val activeSafetyAlert: com.waylens.ai.safety.SafetyAlert? = null
 ) {
     val isRunning: Boolean get() = cameraState == CameraState.ON
     val isStarting: Boolean get() = cameraState == CameraState.STARTING
@@ -86,6 +88,9 @@ data class CameraUiState(
  * - [ObjectDetector]: Real on-device object detection (Milestone 3)
  * - [TextRecognizer]: Real on-device OCR (Milestone 4)
  * - [TextToSpeechManager]: Real Android native Text-To-Speech (Milestone 5)
+ * - [DepthEstimator]: On-device monocular relative depth estimation (Milestone 8)
+ * - [SafetyAlertEngine]: Proximity & spatial safety warnings (Milestone 9)
+ * - [VibrationManager]: Haptic alert pulse manager (Milestone 9)
  */
 class CameraViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -102,6 +107,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Real Android native TTS engine */
     val ttsManager = TextToSpeechManager(application.applicationContext)
+
+    /** Milestone 9: Proximity safety alert decision engine */
+    val safetyAlertEngine = com.waylens.ai.safety.SafetyAlertEngine()
+
+    /** Milestone 9: Haptic feedback manager */
+    val vibrationManager = com.waylens.ai.safety.VibrationManager(application.applicationContext)
 
     private val _uiState = MutableStateFlow(CameraUiState())
     val uiState: StateFlow<CameraUiState> = _uiState.asStateFlow()
@@ -152,7 +163,31 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         depthEstimator.initialize()
         objectDetector.initialize()
         objectDetector.onResults = { results ->
-            _uiState.update { it.copy(detections = results) }
+            val alert = safetyAlertEngine.evaluateDetections(results)
+            val now = System.currentTimeMillis()
+            _uiState.update { current ->
+                val updatedAlert = when {
+                    alert != null -> alert
+                    current.activeSafetyAlert != null &&
+                            (now - current.activeSafetyAlert.timestamp) > com.waylens.ai.safety.SafetyAlertEngine.ALERT_DISPLAY_DURATION_MS -> null
+                    else -> current.activeSafetyAlert
+                }
+                current.copy(
+                    detections = results,
+                    activeSafetyAlert = updatedAlert,
+                    lastSpokenText = alert?.spokenMessage ?: current.lastSpokenText
+                )
+            }
+
+            if (alert != null) {
+                vibrationManager.vibrateForAlert(alert.severity)
+                // If not in middle of on-demand OCR processing, announce the safety warning
+                if (!_uiState.value.isOcrProcessing) {
+                    val interrupt = alert.severity == com.waylens.ai.safety.AlertSeverity.WARNING ||
+                            alert.severity == com.waylens.ai.safety.AlertSeverity.URGENT
+                    speakText(alert.spokenMessage, interrupt = interrupt)
+                }
+            }
         }
 
         // Initialize TextRecognizer and wire callbacks
@@ -267,6 +302,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         ttsManager.stop()
+        vibrationManager.cancel()
+        safetyAlertEngine.reset()
         cameraManager.stopCamera()
         _uiState.update {
             it.copy(
@@ -274,6 +311,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 errorMessage = null,
                 frameCount = 0L,
                 detections = emptyList(),
+                activeSafetyAlert = null,
                 ocrState = OcrState.Idle,
                 isSpeaking = false
             )
@@ -288,6 +326,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 cameraState = CameraState.OFF,
                 errorMessage = null,
                 detections = emptyList(),
+                activeSafetyAlert = null,
                 ocrState = OcrState.Idle
             )
         }
@@ -300,7 +339,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         depthEstimator.close()
         textRecognizer.close()
         ttsManager.shutdown()
-        Log.d(TAG, "CameraViewModel cleared — CameraManager, ObjectDetector, DepthEstimator, TextRecognizer, and TTS shut down")
+        vibrationManager.cancel()
+        safetyAlertEngine.reset()
+        Log.d(TAG, "CameraViewModel cleared — CameraManager, ObjectDetector, DepthEstimator, SafetyAlertEngine, TextRecognizer, and TTS shut down")
     }
 
     companion object {
